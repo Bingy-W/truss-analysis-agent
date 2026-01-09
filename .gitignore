@@ -1,0 +1,30 @@
+# Environment
+.env
+.env.local
+venv/
+env/
+ENV/
+*.pyc
+__pycache__/
+
+# Outputs
+outputs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Pandoc (if downloaded locally)
+pandoc/
+
+# Python virtual environment
+.venv/

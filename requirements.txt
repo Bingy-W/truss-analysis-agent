@@ -1,0 +1,23 @@
+# Core AI/LLM Dependencies (更新版本以解决依赖冲突)
+langchain>=0.1.0
+langgraph>=0.0.55
+langchain-anthropic>=0.1.0
+anthropic>=0.25.0
+
+# Scientific Computing (移除scipy，因为未使用且在Windows上安装复杂)
+numpy>=1.24.0
+sympy>=1.12
+
+# Visualization
+matplotlib>=3.8.0
+
+# Code Execution
+jupyter-client>=8.6.0
+ipykernel>=6.29.0
+
+# Utilities
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+
+# Optional: for better CLI experience
+rich>=13.0.0
