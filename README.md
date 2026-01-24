@@ -9,8 +9,8 @@
 - 💻 **代码自动生成**：创建可执行的Python分析代码（NumPy + Matplotlib）
 - ✅ **智能验证**：自动检查节点平衡，错误时反馈并重试（最多2次）
 - 📊 **可视化报告**：生成包含受力图和内力标注的Markdown报告
-- � **PDF/HTML导出**：自动导出PDF专业报告（含LaTeX公式渲染），失败时回退HTML
-- �🔄 **多步工作流**：LangGraph状态机管理8个处理节点
+- 📄 **PDF/HTML导出**：自动导出PDF专业报告（含LaTeX公式渲染），失败时回退HTML
+- 🔄 **多步工作流**：LangGraph状态机管理8个处理节点
 - 🛡️ **安全执行**：Jupyter Kernel隔离环境，预加载NumPy/Matplotlib
 - ❓ **智能澄清**：遇到模糊描述时主动追问用户
 
