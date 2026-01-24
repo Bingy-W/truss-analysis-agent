@@ -42,8 +42,7 @@
 **推荐安装以获得最佳报告体验：**
 
 1. **Pandoc**（Markdown转PDF）
-   - Windows: 已集成便携版到 `f:\agent\pandoc\` 目录
-   - 或从 [pandoc.org](https://pandoc.org/installing.html) 下载安装
+   - 从 [pandoc.org](https://pandoc.org/installing.html) 下载安装
 
 2. **MiKTeX**（LaTeX引擎，用于公式渲染）
    - Windows: 从 [miktex.org](https://miktex.org/download) 下载安装
@@ -58,7 +57,8 @@
 
 1. **克隆或下载项目**
 ```bash
-cd f:\agent
+git clone https://github.com/Bingy-W/truss-analysis-agent.git
+cd truss-analysis-agent
 ```
 
 2. **运行自动安装脚本**
@@ -151,8 +151,6 @@ outputs/
 agent/
 ├── main.py                      # 主程序入口（CLI交互）
 ├── setup.py                     # 自动安装脚本
-├── check_project.py             # 项目完整性检查
-├── test_imports.py              # 模块导入测试
 ├── examples.py                  # 预定义测试示例
 ├── requirements.txt             # Python依赖
 ├── .env.example                 # 环境变量模板
@@ -278,7 +276,7 @@ https://miktex.org/download
 ```
 
 **Q: Pandoc未找到**  
-**A:** 项目已内置便携版Pandoc到 `f:\agent\pandoc\` 目录，或从 [pandoc.org](https://pandoc.org/installing.html) 安装
+**A:** 从 [pandoc.org](https://pandoc.org/installing.html) 安装
 
 更多问题请查看 [USAGE.md](USAGE.md)
 
