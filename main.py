@@ -55,6 +55,21 @@ def load_config():
     }
 
 
+def get_multiline_input():
+    """支持多行输入，输入空行结束"""
+    print("🤔 请描述您的桁架结构（输入空行结束）：")
+    lines = []
+    while True:
+        try:
+            line = input("> ")
+            if not line.strip():  # 空行结束输入
+                break
+            lines.append(line)
+        except EOFError:
+            break
+    return "\n".join(lines)
+
+
 def initialize_agent(config):
     """初始化智能体"""
     print("🔧 初始化智能体...")
@@ -176,17 +191,22 @@ def main():
     print("="*60)
     print("请用自然语言描述您要分析的桁架结构。")
     print("包括：节点位置、杆件连接、荷载、支座类型等信息。")
+    print("\n【支持多行输入】输入完成后按回车输入空行结束")
     print("\n示例：")
-    print("  '一个三角形桁架，节点1在原点为固定支座，")
-    print("   节点2在(3,0)为滚动支座，节点3在(1.5,2)，")
-    print("   在节点3施加向下100N的力'")
+    print("  分析桁架结构：")
+    print("  - 节点1在(0,0)，固定支座")
+    print("  - 节点2在(4,0)，滚动支座")
+    print("  - 节点3在(2,3)")
+    print("  - 杆件连接：1-2, 1-3, 2-3")
+    print("  - 节点3受向下200N的力")
+    print("  (然后按回车输入空行)")
     print("\n输入 'quit' 或 'exit' 退出程序")
     print("="*60 + "\n")
     
     # 交互循环
     while True:
         try:
-            user_input = input("🤔 请描述您的桁架结构：\n> ").strip()
+            user_input = get_multiline_input().strip()
             
             if not user_input:
                 print("输入不能为空，请重新输入。\n")
