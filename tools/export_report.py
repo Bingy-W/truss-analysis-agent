@@ -59,13 +59,14 @@ def find_xelatex():
     return None
 
 
-def export_to_pdf(md_path: str, output_dir: str = None) -> bool:
+def export_to_pdf(md_path: str, output_dir: str = None, output_filename: str = None) -> bool:
     """
     将 Markdown 文件转换为 PDF
     
     Args:
         md_path: Markdown 文件路径
         output_dir: 输出目录（可选，默认为 MD 文件所在目录）
+        output_filename: 输出PDF文件名（可选，默认为report.pdf）
     
     Returns:
         是否成功生成 PDF
@@ -80,7 +81,11 @@ def export_to_pdf(md_path: str, output_dir: str = None) -> bool:
     else:
         output_dir = Path(output_dir)
     
-    pdf_path = output_dir / "report.pdf"
+    # 如果未指定输出文件名，使用默认名称或原文件名
+    if output_filename is None:
+        output_filename = "report.pdf"
+    
+    pdf_path = output_dir / output_filename
     
     print(f"\n{'='*60}")
     print("📄 导出 PDF 报告")
