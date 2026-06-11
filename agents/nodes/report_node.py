@@ -11,6 +11,7 @@ from typing import Dict, Any, Optional
 from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage
 from prompts.system_prompts import SYSTEM_PROMPT, REPORT_PROMPT
+from tools.terminal_display import debug_output_enabled
 
 
 def _load_report_template() -> str:
@@ -42,7 +43,7 @@ def _create_fallback_html(md_path: str, output_dir: str) -> bool:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>桁架分析报告</title>
+    <title>杆系结构分析报告</title>
     <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5.1.0/github-markdown.min.css">
@@ -141,7 +142,7 @@ def generate_report_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
     prompt = REPORT_PROMPT.format(
         user_input=user_input,
         parsed_problem=json.dumps(parsed_problem, indent=2, ensure_ascii=False),
-        solution_plan=solution_plan,
+        solution_plan=json.dumps(solution_plan, indent=2, ensure_ascii=False),
         derivation=json.dumps(derivation, indent=2, ensure_ascii=False),
         execution_result=json.dumps(execution_result, indent=2, ensure_ascii=False),
         verification=json.dumps(verification, indent=2, ensure_ascii=False),
@@ -214,11 +215,10 @@ def generate_report_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
             timeout=90
         )
         
-        # 输出脚本的所有输出
-        if result.stdout:
+        # 导出脚本的详细输出只在调试模式显示，避免把命令和内部日志暴露给用户。
+        if result.stdout and debug_output_enabled():
             print(result.stdout)
-        if result.stderr and "WARNING" not in result.stderr:
-            # 只输出非警告的错误信息
+        if result.stderr and "WARNING" not in result.stderr and debug_output_enabled():
             print("错误信息:")
             print(result.stderr)
         
@@ -253,8 +253,9 @@ def generate_report_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
         
     except Exception as e:
         print(f"\n❌ PDF导出异常: {e}")
-        import traceback
-        traceback.print_exc()
+        if debug_output_enabled():
+            import traceback
+            traceback.print_exc()
         print("尝试生成HTML备份...")
         _create_fallback_html(report_path, output_dir)
         pdf_path = os.path.join(output_dir, "report.html")

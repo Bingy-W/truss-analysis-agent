@@ -6,25 +6,31 @@ from langgraph.graph import StateGraph, END
 from langchain_core.messages import BaseMessage
 
 
-class TrussAnalysisState(TypedDict):
-    """桁架分析状态"""
+class StructuralAnalysisState(TypedDict):
+    """杆系结构分析状态"""
     # 用户输入
     user_input: str
     messages: List[BaseMessage]
     
     # 问题解析结果
     parsed_problem: Optional[Dict[str, Any]]  # {nodes, members, loads, supports}
+    parsed_validation: Optional[Dict[str, Any]]
+    model_draft: Optional[Dict[str, Any]]
+    completeness_diagnostic: Optional[Dict[str, Any]]
     clarification_needed: bool
+    clarification_message: str
     clarification_questions: List[str]
     
     # 求解方案
-    solution_plan: Optional[str]
+    solution_plan: Optional[Dict[str, Any]]
     
     # 理论推导
     derivation: Optional[Dict[str, Any]]  # {steps, latex, equations}
+    derivation_validation: Optional[Dict[str, Any]]
     
     # 代码生成
     generated_code: Optional[str]
+    generated_code_validation: Optional[Dict[str, Any]]
     
     # 执行结果
     execution_result: Optional[Dict[str, Any]]  # {success, output, error, figures}
@@ -38,13 +44,13 @@ class TrussAnalysisState(TypedDict):
     
     # 控制流
     retry_count: int
-    error_feedback: Optional[str]
+    error_feedback: Optional[Any]
     current_step: str
 
 
-def create_truss_analysis_workflow(llm):
+def create_structural_analysis_workflow(llm, max_retries: int = 2):
     """
-    创建桁架分析工作流
+    创建杆系结构分析工作流
     
     Args:
         llm: 语言模型实例
@@ -62,7 +68,7 @@ def create_truss_analysis_workflow(llm):
     from .nodes.clarify_node import handle_clarification_node
     
     # 创建状态图
-    workflow = StateGraph(TrussAnalysisState)
+    workflow = StateGraph(StructuralAnalysisState)
     
     # 添加节点
     workflow.add_node("parse_problem", lambda state: parse_problem_node(state, llm))
@@ -78,13 +84,13 @@ def create_truss_analysis_workflow(llm):
     workflow.set_entry_point("parse_problem")
     
     # 定义条件路由函数
-    def check_clarification(state: TrussAnalysisState) -> str:
+    def check_clarification(state: StructuralAnalysisState) -> str:
         """检查是否需要澄清"""
         if state.get("clarification_needed", False):
             return "clarify"
         return "plan"
     
-    def check_verification(state: TrussAnalysisState) -> str:
+    def check_verification(state: StructuralAnalysisState) -> str:
         """检查验证结果"""
         verification = state.get("verification", {})
         if verification.get("passed", False):
@@ -92,7 +98,7 @@ def create_truss_analysis_workflow(llm):
         
         # 检查重试次数
         retry_count = state.get("retry_count", 0)
-        if retry_count >= 2:
+        if retry_count >= max_retries:
             # 超过重试次数，仍然生成报告但标注错误
             return "report"
         
@@ -127,3 +133,8 @@ def create_truss_analysis_workflow(llm):
     
     # 编译工作流
     return workflow.compile()
+
+
+# Backward-compatible alias for existing imports.
+TrussAnalysisState = StructuralAnalysisState
+create_truss_analysis_workflow = create_structural_analysis_workflow

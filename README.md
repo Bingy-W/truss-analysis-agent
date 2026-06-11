@@ -1,25 +1,25 @@
-# 桁架结构分析AI智能体
+# 杆系结构分析AI智能体
 
-基于Claude 3.5 Sonnet和LangGraph的平面静定桁架结构分析智能体系统。
+基于 Kimi K2.6 和 LangGraph 的平面桁架与平面刚架有限元分析智能体系统。
 
 ## ✨ 功能特性
 
-- 🤖 **自然语言输入**：通过对话描述桁架结构，无需编程知识
+- 🤖 **自然语言输入**：通过对话描述桁架或刚架结构，无需编程知识
 - 📐 **自动理论推导**：生成完整的力学分析过程和LaTeX公式
 - 💻 **代码自动生成**：创建可执行的Python分析代码（NumPy + Matplotlib）
-- ✅ **智能验证**：自动检查节点平衡，错误时反馈并重试（最多2次）
+- ✅ **智能验证**：自动检查结构化结果、刚度矩阵性质、平衡条件，错误时反馈并重试
 - 📊 **可视化报告**：生成包含受力图和内力标注的Markdown报告
 - 📄 **PDF/HTML导出**：自动导出PDF专业报告（含LaTeX公式渲染），失败时回退HTML
 - 🔄 **多步工作流**：LangGraph状态机管理8个处理节点
 - 🛡️ **安全执行**：Jupyter Kernel隔离环境，预加载NumPy/Matplotlib
-- ❓ **智能澄清**：遇到模糊描述时主动追问用户
+- ❓ **连续澄清**：遇到缺失材料、截面、荷载或支座信息时主动追问并继续分析
 
 ## 🎯 核心能力
 
 ### 四大连续功能
 
-1. **桁架信息输入** - 自然语言解析为结构化数据（节点、杆件、荷载、支座）
-2. **理论公式推导** - 应用节点法/截面法，生成完整推导过程（LaTeX格式）
+1. **杆系信息输入** - 自然语言解析为结构化数据（节点、杆件、荷载、支座、材料、截面）
+2. **理论公式推导** - 应用有限元直接刚度法，生成完整推导过程（LaTeX格式）
 3. **代码编写实现** - 自动生成NumPy矩阵分析代码，Matplotlib绘制受力图
 4. **分析报告撰写** - 汇总推导、计算、验证结果，生成专业Markdown报告
 
@@ -35,7 +35,7 @@
 ### 前置要求
 
 - Python 3.8+
-- Anthropic API密钥（[获取地址](https://console.anthropic.com/)）
+- Kimi/Moonshot API密钥（Kimi Open Platform）
 
 ### 可选依赖（用于PDF导出）
 
@@ -83,7 +83,7 @@ pip install -r requirements.txt
 
 # 2. 配置API密钥
 cp .env.example .env
-# 编辑 .env 文件，填入你的 ANTHROPIC_API_KEY
+# 编辑 .env 文件，填入你的 KIMI_API_KEY
 
 # 3. 安装Jupyter Kernel
 python -m ipykernel install --user
@@ -116,6 +116,7 @@ python main.py
 - 节点3在(2,3)
 - 杆件连接：1-2, 1-3, 2-3
 - 节点3受向下200N的力
+- E=2.1e11 Pa，A=0.01 m^2
 ```
 
 #### 示例3：使用预定义示例
@@ -133,7 +134,7 @@ outputs/
     ├── report.pdf                   # PDF专业报告（优先）
     ├── report.html                  # HTML备用报告（PDF失败时）
     └── images/
-        └── force_diagram.png        # 桁架受力图
+        └── force_diagram.png        # 结构受力图
 ```
 
 报告包含：
@@ -187,7 +188,7 @@ agent/
 
 | 类别 | 技术 | 用途 |
 |------|------|------|
-| **LLM** | Claude 3.5 Sonnet | 推理、推导、代码生成 |
+| **LLM** | Kimi K2.6 | 推理、推导、代码生成 |
 | **工作流引擎** | LangGraph | 状态机管理、节点编排 |
 | **AI框架** | LangChain | LLM封装、提示词管理 |
 | **数值计算** | NumPy | 矩阵运算、方程求解 |
@@ -197,7 +198,7 @@ agent/
 | **报告导出** | Pandoc + XeLaTeX | Markdown→PDF转换，LaTeX渲染 |
 | **配置管理** | python-dotenv | 环境变量加载 |
 
-### 为什么选择Claude 3.5 Sonnet？
+### 为什么选择 Kimi K2.6？
 
 - ✅ **强大的推理能力**：理解复杂的结构力学问题
 - ✅ **优秀的代码生成**：生成高质量、可执行的Python代码
@@ -215,7 +216,7 @@ agent/
 
 ### 2. 专业提示词工程
 
-- 📚 内置结构力学知识（节点法、截面法、零杆判断）
+- 📚 内置有限元直接刚度法知识（桁架杆单元、刚架梁柱单元、边界条件处理）
 - 📖 Few-shot学习（完整案例示范）
 - 🎯 任务分解（每个节点专注单一职责）
 
@@ -228,7 +229,9 @@ agent/
 
 ### 4. 智能验证机制
 
-- ✓ 节点平衡检验（ΣF=0）
+- ✓ 结构化结果字段检验
+- ✓ 刚度矩阵对称性与约束后可解性检验
+- ✓ 节点平衡检验（桁架，ΣF=0）
 - ✓ 整体平衡检验
 - ✓ 物理合理性判断
 - ✓ 失败时详细反馈
@@ -239,8 +242,11 @@ agent/
 
 ```env
 # API配置
-ANTHROPIC_API_KEY=your_api_key_here
-MODEL_NAME=claude-3-5-sonnet-20241022
+KIMI_API_KEY=your_kimi_api_key_here
+KIMI_API_BASE_URL=https://api.moonshot.ai/v1
+KIMI_MODEL_NAME=kimi-k2.6
+KIMI_MAX_TOKENS=8192
+KIMI_THINKING=disabled
 
 # 执行设置
 CODE_EXECUTION_TIMEOUT=30    # 代码执行超时（秒）
@@ -256,9 +262,9 @@ OUTPUT_DIR=outputs           # 输出目录
 
 **Q: API密钥错误**
 ```
-❌ 错误：未找到有效的 ANTHROPIC_API_KEY
+❌ 错误：未找到有效的 KIMI_API_KEY
 ```
-**A:** 编辑`.env`文件，填入有效的Anthropic API密钥
+**A:** 编辑`.env`文件，填入有效的 Kimi/Moonshot API 密钥
 
 **Q: 依赖安装失败**  
 **A:** 运行 `pip install -r requirements.txt`
@@ -287,7 +293,7 @@ https://miktex.org/download
 
 ## 🙏 致谢
 
-- [Anthropic](https://www.anthropic.com/) - Claude 3.5 Sonnet API
+- [Kimi API Platform](https://platform.kimi.ai/) - Kimi K2.6 API
 - [LangChain](https://www.langchain.com/) - AI应用开发框架
 - [LangGraph](https://langchain-ai.github.io/langgraph/) - 工作流状态机
 

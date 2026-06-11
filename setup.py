@@ -57,22 +57,22 @@ def setup_env_file():
     with open(".env.example", "r") as f:
         template = f.read()
     
-    print("\n请输入您的Anthropic API密钥：")
+    print("\n请输入您的 Kimi/Moonshot API密钥：")
     print("（可以稍后在.env文件中手动修改）")
     api_key = input("API Key: ").strip()
     
     if not api_key:
         print("⚠️  未输入API密钥，使用默认模板")
-        api_key = "your_api_key_here"
+        api_key = "your_kimi_api_key_here"
     
-    env_content = template.replace("your_api_key_here", api_key)
+    env_content = template.replace("your_kimi_api_key_here", api_key)
     
     with open(".env", "w") as f:
         f.write(env_content)
     
     print("✓ .env 文件已创建")
     
-    if api_key == "your_api_key_here":
+    if api_key == "your_kimi_api_key_here":
         print("\n⚠️  请编辑 .env 文件，填入有效的API密钥")
     
     return True
