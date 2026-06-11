@@ -1,12 +1,12 @@
 """
-桁架结构分析AI智能体 - 主程序
+杆系结构分析AI智能体 - 主程序
 """
 import os
 import sys
 from dotenv import load_dotenv
-from langchain_anthropic import ChatAnthropic
-from agents.workflow import create_truss_analysis_workflow
-from custom_anthropic import ProxyAnthropic
+from agents.workflow import create_structural_analysis_workflow
+from custom_kimi import KimiOpenAIChat
+from tools.terminal_display import debug_output_enabled
 
 
 def print_banner():
@@ -14,10 +14,10 @@ def print_banner():
     banner = """
 ╔══════════════════════════════════════════════════════════════╗
 ║                                                              ║
-║        桁架结构分析 AI 智能体                                 ║
-║        Truss Analysis AI Agent                               ║
+║        杆系结构分析 AI 智能体                                 ║
+║        Structural Analysis AI Agent                          ║
 ║                                                              ║
-║        基于 Claude 3.5 Sonnet + LangGraph                    ║
+║        基于 Kimi K2.6 + LangGraph                            ║
 ║                                                              ║
 ╚══════════════════════════════════════════════════════════════╝
 """
@@ -27,37 +27,44 @@ def print_banner():
 def load_config():
     """加载配置"""
     load_dotenv()
-    
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    api_base_url = os.getenv("ANTHROPIC_API_BASE_URL")
-    api_key_header = os.getenv("ANTHROPIC_API_KEY_HEADER", "x-api-key")
+
+    api_key = os.getenv("KIMI_API_KEY") or os.getenv("MOONSHOT_API_KEY")
+    api_base_url = os.getenv("KIMI_API_BASE_URL", "https://api.moonshot.ai/v1")
     api_timeout = int(os.getenv("API_TIMEOUT", 180))
-    if not api_key or api_key == "your_api_key_here":
-        print("❌ 错误：未找到有效的 ANTHROPIC_API_KEY")
+    if not api_key or api_key in {"your_kimi_api_key_here", "your_moonshot_api_key_here", "your_api_key_here"}:
+        print("❌ 错误：未找到有效的 KIMI_API_KEY")
         print("\n请按以下步骤配置：")
         print("1. 复制 .env.example 为 .env")
-        print("2. 编辑 .env 文件，填入你的 Anthropic API 密钥")
+        print("2. 编辑 .env 文件，填入你的 Kimi/Moonshot API 密钥")
         print("3. 重新运行程序\n")
         sys.exit(1)
-    
-    model_name = os.getenv("MODEL_NAME", "claude-3-5-sonnet-20241022")
+
+    model_name = os.getenv("KIMI_MODEL_NAME", "kimi-k2.6")
+    max_tokens = int(os.getenv("KIMI_MAX_TOKENS", 8192))
+    api_retries = int(os.getenv("KIMI_API_RETRY_COUNT", 3))
+    thinking = os.getenv("KIMI_THINKING", "disabled")
+    temperature_raw = os.getenv("KIMI_TEMPERATURE", "").strip()
+    temperature = float(temperature_raw) if temperature_raw else None
     timeout = int(os.getenv("CODE_EXECUTION_TIMEOUT", 30))
     max_retries = int(os.getenv("MAX_RETRY_COUNT", 2))
-    
+
     return {
         "api_key": api_key,
         "model_name": model_name,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "thinking": thinking,
         "timeout": timeout,
         "max_retries": max_retries,
+        "api_retries": api_retries,
         "api_base_url": api_base_url,
-        "api_key_header": api_key_header,
         "api_timeout": api_timeout,
     }
 
 
 def get_multiline_input():
     """支持多行输入，输入空行结束"""
-    print("🤔 请描述您的桁架结构（输入空行结束）：")
+    print("请描述您的桁架或刚架结构（输入空行结束）：")
     lines = []
     while True:
         try:
@@ -73,28 +80,24 @@ def get_multiline_input():
 def initialize_agent(config):
     """初始化智能体"""
     print("🔧 初始化智能体...")
-    
-    # 创建LLM（支持官方或代理端点）
-    if config.get("api_base_url"):
-        llm = ProxyAnthropic(
-            model=config["model_name"],
-            api_key=config["api_key"],
-            base_url=config["api_base_url"],
-            key_header=config.get("api_key_header", "x-api-key"),
-            timeout=config.get("api_timeout", 180),
-        )
-        print(f"ℹ️  使用代理API: {config['api_base_url']}")
-        print(f"ℹ️  超时设置: {config.get('api_timeout', 180)}秒")
-    else:
-        llm = ChatAnthropic(
-            model=config["model_name"],
-            anthropic_api_key=config["api_key"],
-            temperature=0.3,
-            max_tokens=4096
-        )
+
+    llm = KimiOpenAIChat(
+        api_key=config["api_key"],
+        model=config["model_name"],
+        base_url=config["api_base_url"],
+        timeout=config.get("api_timeout", 180),
+        max_tokens=config.get("max_tokens", 8192),
+        temperature=config.get("temperature"),
+        thinking=config.get("thinking", "disabled"),
+        max_retries=config.get("api_retries", 3),
+    )
+    print(f"ℹ️  使用 Kimi API: {config['api_base_url']}")
+    print(f"ℹ️  模型: {config['model_name']}")
+    print(f"ℹ️  最大输出Token: {config.get('max_tokens', 8192)}")
+    print(f"ℹ️  超时设置: {config.get('api_timeout', 180)}秒")
     
     # 创建工作流
-    workflow = create_truss_analysis_workflow(llm)
+    workflow = create_structural_analysis_workflow(llm, max_retries=config.get("max_retries", 2))
     
     print("✓ 智能体初始化完成\n")
     
@@ -107,33 +110,23 @@ def run_analysis(workflow, user_input: str):
     print("🚀 开始分析")
     print(f"{'='*60}\n")
     
-    # 初始化状态
-    initial_state = {
-        "user_input": user_input,
-        "messages": [],
-        "parsed_problem": None,
-        "clarification_needed": False,
-        "clarification_questions": [],
-        "solution_plan": None,
-        "derivation": None,
-        "generated_code": None,
-        "execution_result": None,
-        "verification": None,
-        "report": None,
-        "report_path": None,
-        "retry_count": 0,
-        "error_feedback": None,
-        "current_step": "start"
-    }
+    current_input = user_input
     
     try:
-        # 执行工作流
-        result = workflow.invoke(initial_state)
-        
-        # 检查是否需要澄清
-        if result.get("clarification_needed", False):
-            print("\n💡 提示：请根据上述问题完善您的描述，然后重新运行程序。\n")
-            return None
+        while True:
+            # 执行工作流
+            result = workflow.invoke(_initial_state(current_input))
+
+            # 连续澄清：直接收集用户补充信息后重跑解析流程
+            if result.get("clarification_needed", False):
+                additions = _collect_clarification_answers(result.get("clarification_questions", []))
+                if additions is None:
+                    return None
+                current_input = current_input + "\n\n补充信息：\n" + additions
+                print("\n已收到补充信息，继续分析...\n")
+                continue
+
+            break
         
         # 分析完成
         report_path = result.get("report_path")
@@ -149,21 +142,67 @@ def run_analysis(workflow, user_input: str):
                 else:
                     print(f"📑 PDF 报告: {pdf_path}")
             
-            # 显示报告预览
-            report_content = result.get("report", "")
-            if report_content:
-                preview = report_content[:500]
-                print(f"\n报告预览：\n{preview}...")
-            
             print(f"\n{'='*60}\n")
         
         return result
         
     except Exception as e:
         print(f"\n❌ 分析过程中发生错误: {e}")
-        import traceback
-        traceback.print_exc()
+        if _looks_like_connection_error(e):
+            print("网络连接或模型服务暂时不可用。请稍后重试，或检查 KIMI_API_BASE_URL、代理和网络连接。")
+        if debug_output_enabled():
+            import traceback
+            traceback.print_exc()
         return None
+
+
+def _initial_state(user_input: str):
+    return {
+        "user_input": user_input,
+        "messages": [],
+        "parsed_problem": None,
+        "parsed_validation": None,
+        "model_draft": None,
+        "completeness_diagnostic": None,
+        "clarification_needed": False,
+        "clarification_message": "",
+        "clarification_questions": [],
+        "solution_plan": None,
+        "derivation": None,
+        "derivation_validation": None,
+        "generated_code": None,
+        "generated_code_validation": None,
+        "execution_result": None,
+        "verification": None,
+        "report": None,
+        "report_path": None,
+        "retry_count": 0,
+        "error_feedback": None,
+        "current_step": "start",
+    }
+
+
+def _collect_clarification_answers(questions):
+    if not questions:
+        questions = ["请补充缺失的结构类型、材料、截面、荷载或支座信息。"]
+    print("\n💡 需要补充信息。输入 quit/exit/q 可退出当前分析。\n")
+    answers = []
+    for index, question in enumerate(questions, 1):
+        answer = input(f"{index}. {question}\n> ").strip()
+        if answer.lower() in ["quit", "exit", "q"]:
+            print("\n已退出当前分析。\n")
+            return None
+        if answer:
+            answers.append(f"{question}\n{answer}")
+    if not answers:
+        print("\n未提供补充信息，已退出当前分析。\n")
+        return None
+    return "\n".join(answers)
+
+
+def _looks_like_connection_error(exc: Exception) -> bool:
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return any(token in text for token in ["connection", "timeout", "disconnected", "remoteprotocolerror"])
 
 
 def main():
@@ -189,7 +228,7 @@ def main():
     print("="*60)
     print("📝 使用说明")
     print("="*60)
-    print("请用自然语言描述您要分析的桁架结构。")
+    print("请用自然语言描述您要分析的桁架或刚架结构。")
     print("包括：节点位置、杆件连接、荷载、支座类型等信息。")
     print("\n【支持多行输入】输入完成后按回车输入空行结束")
     print("\n示例：")
@@ -199,6 +238,7 @@ def main():
     print("  - 节点3在(2,3)")
     print("  - 杆件连接：1-2, 1-3, 2-3")
     print("  - 节点3受向下200N的力")
+    print("  - E=2.1e11 Pa，A=0.01 m^2")
     print("  (然后按回车输入空行)")
     print("\n输入 'quit' 或 'exit' 退出程序")
     print("="*60 + "\n")

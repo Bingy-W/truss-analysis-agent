@@ -1,6 +1,7 @@
 # Environment
 .env
 .env.local
+.logger
 venv/
 env/
 ENV/
@@ -9,7 +10,53 @@ __pycache__/
 
 # Outputs
 outputs/
+output/
+tmp/
+logs/
+run_logs/
+run_records/
+run_packages/
 *.log
+
+# Generated reports and media
+*.pdf
+*.docx
+*.pptx
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.psd
+
+# Local research/course artifacts
+513taolun/
+course_materials/
+
+# Experiment outputs and run data
+experiments/**/abaqus_work/
+experiments/**/abaqus_inp/
+experiments/**/case*/
+experiments/**/*.csv
+experiments/**/*summary*.json
+experiments/**/*summary*.md
+experiments/**/*results*.json
+experiments/**/*metrics*.json
+experiments/**/*diagnostic*.json
+experiments/**/*diagnostic*.md
+experiments/**/*checks*.json
+experiments/**/*model_consistency*.json
+
+# Abaqus / solver generated files
+abaqus.rpy*
+abq*
+*.odb
+*.dat
+*.msg
+*.sta
+*.prt
+*.com
+*.sim
+*.lck
 
 # IDE
 .vscode/

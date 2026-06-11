@@ -5,6 +5,7 @@ import json
 from typing import Dict, Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from prompts.system_prompts import SYSTEM_PROMPT, VERIFY_PROMPT
+from tools.terminal_display import display_verification
 from tools.validator import validate_results
 
 
@@ -24,20 +25,24 @@ def verify_results_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
     derivation = state.get("derivation", {})
     retry_count = state.get("retry_count", 0)
     
-    print(f"\n{'='*60}")
-    print("✅ 验证结果")
-    print(f"{'='*60}")
-    
     # 检查执行是否成功
     if not execution_result.get("success", True):
-        print("代码执行失败，跳过验证")
+        error_type = execution_result.get("error_type", "runtime_error")
+        verification_data = {
+            "passed": False,
+            "error_type": error_type,
+            "feedback": f"代码执行失败: {execution_result.get('error', 'Unknown error')}",
+            "checks": {"execution_success": False},
+        }
+        display_verification(verification_data)
         return {
             **state,
-            "verification": {
-                "passed": False,
-                "feedback": f"代码执行失败: {execution_result.get('error', 'Unknown error')}"
+            "verification": verification_data,
+            "error_feedback": {
+                "error_type": error_type,
+                "feedback": f"代码执行失败: {execution_result.get('error', 'Unknown error')}",
+                "checks": {"execution_success": False},
             },
-            "error_feedback": f"代码执行失败: {execution_result.get('error', 'Unknown error')}",
             "retry_count": retry_count + 1,
             "current_step": "verify_results"
         }
@@ -47,9 +52,7 @@ def verify_results_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
     
     # 如果基本验证通过，使用LLM进行更详细的验证
     if basic_validation.get("passed", False):
-        print("✓ 基本验证通过")
-        print(f"{'='*60}\n")
-        
+        display_verification(basic_validation)
         return {
             **state,
             "verification": basic_validation,
@@ -57,7 +60,7 @@ def verify_results_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
         }
     
     # 基本验证失败，使用LLM生成详细反馈
-    print("✗ 基本验证失败，生成详细反馈...")
+    print("验证未通过，正在生成修正反馈...")
     
     prompt = VERIFY_PROMPT.format(
         execution_result=json.dumps(execution_result, indent=2, ensure_ascii=False),
@@ -84,14 +87,24 @@ def verify_results_node(state: Dict[str, Any], llm) -> Dict[str, Any]:
             verification_data = json.loads(json_str)
     except json.JSONDecodeError:
         verification_data["feedback"] = content
+
+    verification_data.setdefault("error_type", basic_validation.get("error_type", "validation_error"))
+    verification_data.setdefault("checks", basic_validation.get("checks", {}))
+    verification_data.setdefault("errors", basic_validation.get("errors", []))
+    verification_data.setdefault("max_node_error", basic_validation.get("max_node_error"))
+    verification_data.setdefault("max_overall_error", basic_validation.get("max_overall_error"))
     
-    print(f"反馈: {verification_data.get('feedback', 'No feedback')}")
-    print(f"{'='*60}\n")
+    display_verification(verification_data)
     
     return {
         **state,
         "verification": verification_data,
-        "error_feedback": verification_data.get("feedback", "验证失败"),
+        "error_feedback": {
+            "error_type": verification_data.get("error_type", "validation_error"),
+            "feedback": verification_data.get("feedback", "验证失败"),
+            "checks": verification_data.get("checks", {}),
+            "errors": verification_data.get("errors", [])[:5],
+        },
         "retry_count": retry_count + 1,
         "current_step": "verify_results"
     }
