@@ -33,6 +33,8 @@ run_packages/
 course_materials/
 
 # Experiment outputs and run data
+experiments/
+tests/
 experiments/**/abaqus_work/
 experiments/**/abaqus_inp/
 experiments/**/case*/
