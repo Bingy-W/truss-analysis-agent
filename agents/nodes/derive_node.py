@@ -70,6 +70,8 @@ def _default_derivation(
 ) -> Dict[str, Any]:
     if structure_type == "plane_frame":
         return _default_frame_derivation(parse_error, raw_text)
+    if structure_type == "space_beam_plate":
+        return _default_mixed_derivation(parse_error, raw_text)
 
     return {
         "structure_type": structure_type,
@@ -158,8 +160,55 @@ def _default_frame_derivation(parse_error: str = "", raw_text: str = "") -> Dict
     }
 
 
+def _default_mixed_derivation(parse_error: str = "", raw_text: str = "") -> Dict[str, Any]:
+    return {
+        "structure_type": "space_beam_plate",
+        "method": "direct_stiffness_method",
+        "dof_per_node": 6,
+        "element_stiffness": {
+            "space_beam": {
+                "size": "12x12",
+                "theory": "3D Timoshenko beam with axial, torsion, biaxial bending, and transverse shear",
+                "global_latex": r"K_b^e=T_b^T k_b^e T_b",
+                "code_formula": "tools.mixed_fem.space_beam_element_stiffness",
+            },
+            "plate4": {
+                "size": "24x24",
+                "theory": "Mindlin-Reissner flat shell with membrane, bending, selective shear integration, hourglass and drilling stabilization",
+                "global_latex": r"K_p^e=T_p^T\int_A(B_m^TD_mB_m+B_b^TD_bB_b+B_s^TD_sB_s)dA\,T_p",
+                "code_formula": "tools.mixed_fem.plate4_element_stiffness",
+            },
+        },
+        "coordinate_transform": {
+            "latex": r"u_l=T u_g,\quad K_g=T^T K_l T",
+            "direction_cosines": "beam local triad from axis and orientation; plate local triad from ordered corner nodes",
+        },
+        "global_stiffness": {
+            "dimension": "6j x 6j",
+            "assembly_rule": "dispatch by element.type and scatter-add through six-DOF node maps",
+            "dof_map_rule": "node i -> 6*(i-1)+[0,1,2,3,4,5]",
+            "latex": r"K=\sum_e A_e^T K_e A_e",
+        },
+        "boundary_conditions": {"method": "delete_constrained_rows_and_columns", "latex": r"K_{ff}u_f=F_f"},
+        "displacements": {"solver": "np.linalg.solve(K_ff, F_f)", "latex": r"u_f=K_{ff}^{-1}F_f"},
+        "member_force_recovery": {
+            "sign_convention": "local_beam_end_forces_and_plate_section_resultants",
+            "latex": r"q_b^e=k_b^e u_b^e,\quad \{N,M,Q\}=\{D_m\epsilon,D_b\kappa,D_s\gamma\}",
+        },
+        "support_reactions": {"latex": r"R=Ku-F"},
+        "stiffness_checks": {
+            "global_symmetry": r"\|K-K^T\|/\|K\|",
+            "reduced_solvability": "rank(K_ff)==size(K_ff)",
+            "equilibrium": "sum Fx,Fy,Fz,Mx,My,Mz",
+            "energy": r"U=\frac12u^TKu=\frac12u^TF",
+        },
+        "summary_latex": raw_text,
+        "warnings": [f"推导JSON解析失败，使用内置空间梁-平板壳公式: {parse_error}"] if parse_error else [],
+    }
+
+
 def _ensure_derivation_defaults(derivation: Dict[str, Any], structure_type: str) -> Dict[str, Any]:
-    structure_type = structure_type if structure_type in {"plane_truss", "plane_frame"} else "plane_truss"
+    structure_type = structure_type if structure_type in {"plane_truss", "plane_frame", "space_beam_plate"} else "plane_truss"
     defaults = _default_derivation(structure_type)
     if not isinstance(derivation, dict):
         return defaults
@@ -167,7 +216,7 @@ def _ensure_derivation_defaults(derivation: Dict[str, Any], structure_type: str)
     merged = {**defaults, **derivation}
     merged["structure_type"] = structure_type
     merged["method"] = "direct_stiffness_method"
-    merged["dof_per_node"] = 3 if structure_type == "plane_frame" else 2
+    merged["dof_per_node"] = 6 if structure_type == "space_beam_plate" else 3 if structure_type == "plane_frame" else 2
     for key in [
         "element_stiffness",
         "coordinate_transform",

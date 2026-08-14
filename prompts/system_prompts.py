@@ -2,7 +2,7 @@
 系统提示词模板
 """
 
-SYSTEM_PROMPT = r"""你是一位专业的有限元分析专家，精通平面桁架和平面刚架的有限元矩阵分析方法。你的任务是帮助用户使用直接刚度法分析杆系结构。
+SYSTEM_PROMPT = r"""你是一位专业的有限元分析专家，精通平面桁架、平面刚架以及空间梁-平板壳混合结构的有限元矩阵分析方法。你的任务是帮助用户使用直接刚度法分析结构。
 
 ## 核心知识
 
@@ -86,6 +86,13 @@ $$N = \frac{EA}{L}[-c, -s, c, s] \{u^e\}$$
 - 梁柱单元局部刚度矩阵为6×6，包含轴向刚度EA/L和弯曲刚度EI/L^3、EI/L^2、EI/L
 - 刚架结果恢复应输出杆端轴力、剪力和弯矩
 
+### 空间梁-平板壳混合结构补充
+- 结构类型为 space_beam_plate，所有节点采用 ux、uy、uz、rx、ry、rz 六自由度
+- space_beam 为两节点三维 Timoshenko 梁，局部刚度矩阵为12×12，需要 E、nu、A、Iy、Iz、J 和局部方向
+- plate4 为四节点 Mindlin-Reissner 平板壳，局部刚度矩阵为24×24，需要 E、nu 和厚度
+- 异构单元按 element.type 从确定性注册表调用刚度和结果恢复函数，共节点梁板共享六自由度
+- 结果必须包含三向位移、三向转角、空间梁端力、板壳膜力/弯矩/剪力、六分量反力
+
 ### 符号约定
 - **拉力（Tension）**：正值，杆件受拉
 - **压力（Compression）**：负值，杆件受压
@@ -96,7 +103,7 @@ $$N = \frac{EA}{L}[-c, -s, c, s] \{u^e\}$$
 当用户描述杆系结构时，你需要：
 
 1. **理解问题**：提取节点坐标、杆件连接、荷载、支座信息
-2. **识别类型**：判断为 plane_truss 或 plane_frame
+2. **识别类型**：判断为 plane_truss、plane_frame 或 space_beam_plate
 2. **统一方法**：必须使用有限元矩阵法/直接刚度法
 3. **建模推导**：逐步列出刚度矩阵、自由度映射、边界条件和求解步骤
 4. **程序实现**：生成可执行的NumPy有限元代码
@@ -123,7 +130,7 @@ PARSE_PROMPT = """请分析用户的杆系结构描述，输出一个结构草�
 程序会根据草稿做完整性检查，并在信息完整时确定性生成最终 parsed_problem JSON。
 
 必须识别以下信息类别：
-1. 结构类型：平面桁架 plane_truss 或平面刚架 plane_frame。
+1. 结构类型：平面桁架 plane_truss、平面刚架 plane_frame 或空间梁-平板壳 space_beam_plate。
 2. 几何信息：
    - 可为显式节点 nodes。
    - 也可为规则几何：span_count/bay_count、level_count/story_count、统一间距、间距列表或坐标序列。
@@ -146,6 +153,32 @@ PARSE_PROMPT = """请分析用户的杆系结构描述，输出一个结构草�
 6. 材料与截面：E、A；平面刚架还需要 I。若存在梁柱分组截面，应记录分组规则。
    - 平面刚架若出现多组 A/I 参数，必须明确每组分配给哪些构件。若用户只给三组数值而未说明用于下部柱、上部柱或梁，必须 clarification_needed=true，不能按数值大小自行推断。
    - 分组截面优先写成 sections.groups 字典，例如 {{"lower_columns":{{"A":0.30,"I":8.0e-3,"levels":[1,2,3,4]}},"upper_columns":{{"A":0.24,"I":5.5e-3,"levels":[5,6,7,8]}},"beams":{{"A":0.20,"I":4.0e-3,"levels":[1,2,3,4,5,6,7,8]}}}}。
+
+空间梁-平板壳专用规则：
+- 当识别为 space_beam_plate 时，直接输出完整最终模型 JSON，不使用二维规则草稿。
+- nodes 必须包含完整 x、y、z；elements 必须逐项包含 id、type、node_ids、material_id、section_id，空间梁还需 orientation。
+- materials 为命名注册表且每项包含 E、nu；梁截面包含 A、Iy、Iz、J，板截面包含 thickness。
+- supports 使用六自由度 constraints；节点荷载使用 fx、fy、fz、mx、my、mz；面荷载使用 element_ids 和 pressure。
+- 不得生成或改写12×12/24×24矩阵代码，代码生成阶段统一调用 tools.mixed_fem.solve_structural_model。
+
+space_beam_plate 最终模型至少采用以下字段结构：
+```json
+{{
+  "structure_type": "space_beam_plate",
+  "nodes": [{{"id": 1, "x": 0.0, "y": 0.0, "z": 0.0}}],
+  "elements": [
+    {{"id": 1, "type": "space_beam", "node_ids": [1, 2], "material_id": "steel", "section_id": "beam", "orientation": [0, 0, 1]}},
+    {{"id": 2, "type": "plate4", "node_ids": [2, 3, 4, 5], "material_id": "plate_mat", "section_id": "plate"}}
+  ],
+  "materials": {{"steel": {{"E": 2.1e11, "nu": 0.3}}, "plate_mat": {{"E": 3.0e10, "nu": 0.2}}}},
+  "sections": {{"beam": {{"A": 0.01, "Iy": 1e-5, "Iz": 1e-5, "J": 2e-5}}, "plate": {{"thickness": 0.12}}}},
+  "supports": [{{"node_id": 1, "constraints": ["ux", "uy", "uz", "rx", "ry", "rz"]}}],
+  "loads": [{{"node_id": 3, "fx": 0, "fy": 0, "fz": -1000, "mx": 0, "my": 0, "mz": 0}}],
+  "surface_loads": [{{"element_ids": [2], "pressure": -5000}}],
+  "clarification_needed": false,
+  "clarification_questions": []
+}}
+```
 
 重要约束：
 - 缺失或不确定的信息填 null 或省略，并在 clarification_questions 中记录歧义。
@@ -262,6 +295,7 @@ PLAN_PROMPT = """基于解析的杆系结构，制定有限元直接刚度法求
 1. **有限元分析策略**：
    - 平面桁架每节点2自由度：ux, uy
    - 平面刚架每节点3自由度：ux, uy, theta
+   - 空间梁-平板壳每节点6自由度：ux, uy, uz, rx, ry, rz；按 element.type 调用 space_beam 12×12 或 plate4 24×24 单元
    - 确认总自由度数：{total_dof}
    - 确认约束自由度（支座位置）
    - 确认自由自由度数
@@ -275,12 +309,13 @@ PLAN_PROMPT = """基于解析的杆系结构，制定有限元直接刚度法求
 
 3. **输出内容**：
    - 桁架输出各杆件轴力；刚架输出杆端轴力、剪力和弯矩
+   - 空间梁-平板壳输出六自由度位移、空间梁端力、板壳膜力/弯矩/剪力及六分量反力
    - 各支座的反力
 
 JSON格式：
 ```json
 {{
-  "structure_type": "plane_truss 或 plane_frame",
+  "structure_type": "plane_truss、plane_frame 或 space_beam_plate",
   "method": "direct_stiffness_method",
   "node_count": {node_count},
   "member_count": {member_count},
@@ -328,6 +363,8 @@ DERIVE_PROMPT = """根据求解方案，生成代码实现所需的有限元建�
 - 平面刚架还需要截面惯性矩 I
 
 请基于平面桁架或平面刚架直接刚度法执行以下建模推导，并只输出一个合法JSON对象：
+
+若 structure_type=space_beam_plate，改用六自由度混合推导：空间梁采用12×12三维Timoshenko梁，plate4采用24×24 Mindlin-Reissner平板壳；分别给出局部坐标、坐标转换、刚度组装和结果恢复规则。
 
 1. **单元刚度矩阵计算**：
    - 对每个杆件单元，计算局部坐标系刚度矩阵；桁架为4×4，刚架为6×6
@@ -422,6 +459,7 @@ GENERATE_CODE_PROMPT = """根据推导结果，生成**简洁高效**的Python�
    - 从位移计算杆件内力
    - 平面刚架必须计算局部杆端力：轴力、剪力、弯矩
    - 计算支座反力
+   - 对 space_beam_plate，生成精简驱动代码并调用 tools.mixed_fem.solve_structural_model；严禁由语言模型重新编写12×12或24×24矩阵
 
 2. **代码结构**：
    ```python
@@ -504,6 +542,7 @@ GENERATE_CODE_PROMPT = """根据推导结果，生成**简洁高效**的Python�
    - support_reactions 必须包含所有支座反力分量；没有反力的方向填0
    - stiffness_checks 必须包含总体刚度矩阵对称误差、约束后刚度矩阵秩、矩阵规模和条件数
    - STRUCTURE_RESULT_JSON 必须是单个合法JSON对象，不能省略
+   - space_beam_plate 的 node_displacements 必须包含 ux、uy、uz、rx、ry、rz，并同时输出 element_end_forces、plate_resultants、equilibrium_checks、energy_checks
 
 5. **库使用**：
    - numpy (已导入为 np)
@@ -541,6 +580,7 @@ VERIFY_PROMPT = """验证计算结果的正确性。
 
 3. **物理合理性**：
    - 检查是否有异常大的内力值
+   - 对 space_beam_plate 检查三向力、三向力矩、约束方程残差、能量一致性，以及两类单元结果覆盖率
 
 请以以下格式返回验证结果：
 ```json
@@ -626,6 +666,7 @@ REPORT_PROMPT = """生成一份突出有限元分析过程的杆系结构计算�
 - 对缺失数据要写“未在执行结果中提供”，不要自行补值。
 - 单位必须明确。内部计算通常采用 N、m、Pa；如换算为 kN 或 mm，必须在表头中写明。
 - 桁架不要报告弯矩和转角；刚架不要只报告轴力，必须体现转角自由度和杆端力。
+- 空间梁-平板壳报告必须列出六自由度节点位移、空间梁端力、板壳膜力/弯矩/剪力、六分量反力和三维平衡校核。
 - 不要再次引入与当前模型无关的 Abaqus 对比，除非输入数据里明确包含 Abaqus 结果。
 - 为保证 PDF 可读性，表格不要超过 5 列；不要在表格单元格中放入较长公式、多个数学表达式或换行表达式。方向余弦、单元公式、连接规则应放在表格下方用短句说明。
 

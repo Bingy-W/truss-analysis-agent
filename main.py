@@ -64,7 +64,7 @@ def load_config():
 
 def get_multiline_input():
     """支持多行输入，输入空行结束"""
-    print("请描述您的桁架或刚架结构（输入空行结束）：")
+    print("请描述您的桁架、刚架或空间梁-平板壳结构（输入空行结束）：")
     lines = []
     while True:
         try:

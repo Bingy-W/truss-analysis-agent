@@ -32,6 +32,23 @@ def normalize_model_draft(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 def _draft_from_final_model(raw: Dict[str, Any]) -> Dict[str, Any]:
     structure_type = _normalize_structure_type(raw.get("structure_type"))
+    if structure_type == "space_beam_plate":
+        return {
+            "draft_version": "structural_model_draft_v1",
+            "structure_type": structure_type,
+            "final_model": dict(raw),
+            "geometry_spec": {"nodes": raw.get("nodes", [])},
+            "topology_spec": {"elements": raw.get("elements", [])},
+            "support_spec": {"supports": raw.get("supports", [])},
+            "load_spec": {
+                "loads": raw.get("loads", []),
+                "surface_loads": raw.get("surface_loads", []),
+            },
+            "materials": raw.get("materials") or {},
+            "sections": raw.get("sections") or {},
+            "clarification_needed": raw.get("clarification_needed", False),
+            "clarification_questions": _list_strings(raw.get("clarification_questions", [])),
+        }
     members = raw.get("members")
     if members is None and "elements" in raw:
         members = raw.get("elements")
@@ -67,8 +84,10 @@ def _normalize_structure_type(value: Any) -> Optional[str]:
     if value is None:
         return None
     text = str(value).strip().lower()
-    if text in {"plane_truss", "plane_frame"}:
+    if text in {"plane_truss", "plane_frame", "space_beam_plate"}:
         return text
+    if any(token in text for token in ["beam_plate", "beam-plate", "梁板", "空间梁", "平板壳"]):
+        return "space_beam_plate"
     if any(token in text for token in ["frame", "刚架", "钢架", "刚构"]):
         return "plane_frame"
     if any(token in text for token in ["truss", "桁架", "行架"]):

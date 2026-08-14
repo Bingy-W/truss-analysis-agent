@@ -113,9 +113,9 @@ def _required_input_for_category(category: str, text: str) -> str:
     if category == "materials":
         return "请补充材料弹性模量 E。"
     if category == "sections":
-        return "请补充截面参数；桁架需要 A，刚架需要 A 和 I。"
+        return "请补充截面参数；桁架需要 A，刚架需要 A 和 I，空间梁需要 A、Iy、Iz、J 与剪切参数，平板壳需要厚度。"
     if category == "structure_type":
-        return "请说明结构是平面桁架还是平面刚架。"
+        return "请说明结构类型：平面桁架、平面刚架或空间梁—平板壳混合结构。"
     return text
 
 

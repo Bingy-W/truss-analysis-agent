@@ -7,7 +7,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 
-SUPPORTED_STRUCTURE_TYPES = {"plane_truss", "plane_frame"}
+SUPPORTED_STRUCTURE_TYPES = {"plane_truss", "plane_frame", "space_beam_plate"}
 
 SUPPORT_ALIASES = {
     "fixed": "fixed",
@@ -42,6 +42,9 @@ def validate_parsed_problem(parsed_problem: Dict[str, Any]) -> Tuple[Dict[str, A
 
     if not isinstance(parsed_problem, dict):
         return {}, _result(False, ["解析结果不是JSON对象"], warnings)
+
+    if _normalize_structure_type(parsed_problem.get("structure_type")) == "space_beam_plate":
+        return _validate_mixed_problem(parsed_problem)
 
     normalized: Dict[str, Any] = dict(parsed_problem)
     structure_type = _normalize_structure_type(parsed_problem.get("structure_type"))
@@ -116,11 +119,195 @@ def _normalize_structure_type(value: Any) -> Optional[str]:
     text = str(value).strip().lower()
     if text in SUPPORTED_STRUCTURE_TYPES:
         return text
+    if any(token in text for token in ["beam_plate", "beam-plate", "梁板", "空间梁", "平板壳"]):
+        return "space_beam_plate"
     if any(token in text for token in ["frame", "刚架", "钢架", "刚构", "门式"]):
         return "plane_frame"
     if any(token in text for token in ["truss", "桁架", "行架"]):
         return "plane_truss"
     return None
+
+
+def _validate_mixed_problem(parsed_problem: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    errors: List[str] = []
+    warnings: List[str] = []
+    normalized = dict(parsed_problem)
+
+    nodes: List[Dict[str, float]] = []
+    node_ids = set()
+    raw_nodes = parsed_problem.get("nodes")
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        errors.append("空间梁-平板壳模型缺少三维节点坐标")
+        raw_nodes = []
+    for node in raw_nodes:
+        try:
+            node_id = int(node["id"])
+            item = {
+                "id": node_id,
+                "x": float(node["x"]),
+                "y": float(node["y"]),
+                "z": float(node["z"]),
+            }
+        except (KeyError, TypeError, ValueError):
+            errors.append(f"三维节点数据不完整或格式错误: {node}")
+            continue
+        if node_id in node_ids:
+            errors.append(f"节点编号重复: {node_id}")
+            continue
+        node_ids.add(node_id)
+        nodes.append(item)
+
+    materials = parsed_problem.get("materials")
+    if not isinstance(materials, dict) or not materials:
+        errors.append("空间梁-平板壳模型缺少材料注册表")
+        materials = {}
+    else:
+        for name, material in materials.items():
+            if not isinstance(material, dict) or _to_float(material.get("E")) is None or float(material.get("E", 0)) <= 0:
+                errors.append(f"材料 {name} 缺少正的弹性模量 E")
+            nu = _to_float(material.get("nu")) if isinstance(material, dict) else None
+            if nu is None or not -1.0 < nu < 0.5:
+                errors.append(f"材料 {name} 缺少有效泊松比 nu")
+
+    sections = parsed_problem.get("sections")
+    if not isinstance(sections, dict) or not sections:
+        errors.append("空间梁-平板壳模型缺少截面注册表")
+        sections = {}
+
+    elements: List[Dict[str, Any]] = []
+    element_ids = set()
+    plate_ids = set()
+    raw_elements = parsed_problem.get("elements")
+    if not isinstance(raw_elements, list) or not raw_elements:
+        errors.append("空间梁-平板壳模型缺少异构单元连接信息")
+        raw_elements = []
+    for element in raw_elements:
+        try:
+            element_id = int(element["id"])
+            element_type = str(element["type"]).strip().lower()
+            node_list = element.get("node_ids") or element.get("nodes")
+            node_list = [int(value) for value in node_list]
+        except (KeyError, TypeError, ValueError):
+            errors.append(f"混合单元数据不完整或格式错误: {element}")
+            continue
+        if element_id in element_ids:
+            errors.append(f"单元编号重复: {element_id}")
+            continue
+        expected = 2 if element_type == "space_beam" else 4 if element_type == "plate4" else 0
+        if not expected:
+            errors.append(f"单元 {element_id} 类型不受支持: {element_type}")
+            continue
+        if len(node_list) != expected or any(node_id not in node_ids for node_id in node_list):
+            errors.append(f"单元 {element_id} 的节点数或节点引用无效")
+            continue
+        material_id = str(element.get("material_id", element.get("material", "")))
+        section_id = str(element.get("section_id", element.get("section", "")))
+        if material_id not in materials:
+            errors.append(f"单元 {element_id} 引用了未知材料 {material_id}")
+        if section_id not in sections:
+            errors.append(f"单元 {element_id} 引用了未知截面 {section_id}")
+        else:
+            section = sections[section_id]
+            if element_type == "space_beam" and (
+                not isinstance(section, dict)
+                or any(_to_float(section.get(key)) is None or float(section.get(key, 0)) <= 0 for key in ["A", "Iy", "Iz", "J"])
+            ):
+                errors.append(f"空间梁截面 {section_id} 需要正的 A、Iy、Iz、J")
+            if element_type == "plate4" and (
+                not isinstance(section, dict)
+                or _to_float(section.get("thickness")) is None
+                or float(section.get("thickness", 0)) <= 0
+            ):
+                errors.append(f"平板壳截面 {section_id} 需要正的厚度 thickness")
+        item = dict(element)
+        item.update({"id": element_id, "type": element_type, "node_ids": node_list, "material_id": material_id, "section_id": section_id})
+        elements.append(item)
+        element_ids.add(element_id)
+        if element_type == "plate4":
+            plate_ids.add(element_id)
+
+    supports: List[Dict[str, Any]] = []
+    raw_supports = parsed_problem.get("supports")
+    if not isinstance(raw_supports, list) or not raw_supports:
+        errors.append("空间梁-平板壳模型缺少支座约束")
+        raw_supports = []
+    for support in raw_supports:
+        try:
+            node_id = int(support["node_id"])
+        except (KeyError, TypeError, ValueError):
+            errors.append(f"支座数据不完整或格式错误: {support}")
+            continue
+        if node_id not in node_ids:
+            errors.append(f"支座引用了不存在的节点 {node_id}")
+            continue
+        constraints = support.get("constraints")
+        if not constraints and str(support.get("type", "")).lower() == "fixed":
+            constraints = ["ux", "uy", "uz", "rx", "ry", "rz"]
+        if not isinstance(constraints, list) or any(str(label).lower() not in ["ux", "uy", "uz", "rx", "ry", "rz"] for label in constraints):
+            errors.append(f"节点 {node_id} 的六自由度约束无效")
+            continue
+        supports.append({**support, "node_id": node_id, "constraints": [str(label).lower() for label in constraints]})
+
+    loads: List[Dict[str, float]] = []
+    for load in parsed_problem.get("loads", []) or []:
+        try:
+            node_id = int(load["node_id"])
+            item = {"node_id": node_id, **{label: float(load.get(label, 0.0)) for label in ["fx", "fy", "fz", "mx", "my", "mz"]}}
+        except (KeyError, TypeError, ValueError):
+            errors.append(f"节点荷载数据不完整或格式错误: {load}")
+            continue
+        if node_id not in node_ids:
+            errors.append(f"荷载引用了不存在的节点 {node_id}")
+            continue
+        loads.append(item)
+
+    surface_loads: List[Dict[str, Any]] = []
+    for load in parsed_problem.get("surface_loads", []) or []:
+        try:
+            pressure = float(load["pressure"])
+            ids = [int(value) for value in load["element_ids"]]
+        except (KeyError, TypeError, ValueError):
+            errors.append(f"板面荷载数据不完整或格式错误: {load}")
+            continue
+        if not ids or any(element_id not in plate_ids for element_id in ids):
+            errors.append("板面荷载只能引用已定义的 plate4 单元")
+            continue
+        surface_loads.append({"element_ids": ids, "pressure": pressure})
+    if not loads and not surface_loads:
+        errors.append("空间梁-平板壳模型缺少外荷载")
+
+    normalized.update(
+        {
+            "structure_type": "space_beam_plate",
+            "nodes": nodes,
+            "elements": elements,
+            "materials": materials,
+            "sections": sections,
+            "supports": supports,
+            "loads": loads,
+            "surface_loads": surface_loads,
+            "analysis_model": {"structure_type": "space_beam_plate", "dof_per_node": 6, "dof_labels": ["ux", "uy", "uz", "rx", "ry", "rz"]},
+        }
+    )
+    if errors:
+        return normalized, _result(False, errors, warnings)
+    return normalized, {
+        "passed": True,
+        "error_type": None,
+        "errors": [],
+        "warnings": warnings,
+        "clarification_questions": [],
+        "checks": {
+            "structure_type_valid": True,
+            "nodes_present": True,
+            "members_present": True,
+            "loads_valid": True,
+            "supports_valid": True,
+            "material_valid": True,
+            "section_valid": True,
+            "mixed_element_types": {"space_beam": any(item["type"] == "space_beam" for item in elements), "plate4": any(item["type"] == "plate4" for item in elements)},
+        },
+    }
 
 
 def _normalize_nodes(raw_nodes: Any, errors: List[str]) -> List[Dict[str, float]]:
