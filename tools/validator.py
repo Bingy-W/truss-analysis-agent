@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from tools.stiffness import load_vector, rebuild_stiffness
+from tools.mixed_fem import DOF_LABELS as MIXED_DOF_LABELS, solve_structural_model
 
 
 RESULT_MARKER = "STRUCTURE_RESULT_JSON:"
@@ -56,6 +57,8 @@ def validate_results(parsed_problem: Dict[str, Any], execution_result: Dict[str,
     try:
         result_data = execution_result.get("structured_result") or extract_structured_result(stdout)
         structure_type = _structure_type(parsed_problem)
+        if structure_type == "space_beam_plate":
+            return _validate_mixed_results(parsed_problem, result_data)
         nodes = _node_map(parsed_problem)
         members = _member_map(parsed_problem, nodes)
         loads = _loads_by_node(parsed_problem, nodes)
@@ -167,6 +170,126 @@ def validate_results(parsed_problem: Dict[str, Any], execution_result: Dict[str,
             "strain_energy_balance": not energy_errors,
             "node_equilibrium": not node_errors,
             "overall_equilibrium": not overall_errors,
+        },
+    }
+
+
+def _validate_mixed_results(parsed_problem: Dict[str, Any], result_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Deterministically validate a six-DOF space-beam/plate4 result."""
+
+    errors: List[str] = []
+    tolerance = float(result_data.get("tolerance", DEFAULT_TOLERANCE))
+    node_ids = {int(node["id"]) for node in parsed_problem.get("nodes", [])}
+    rows = result_data.get("node_displacements")
+    if not isinstance(rows, list):
+        return {
+            "passed": False,
+            "error_type": "missing_structured_result",
+            "feedback": "混合结构结果缺少 node_displacements",
+            "errors": ["缺少 node_displacements"],
+            "checks": {"structured_result": False},
+        }
+    displacement_map: Dict[int, Dict[str, float]] = {}
+    try:
+        for row in rows:
+            node_id = int(row["node_id"])
+            displacement_map[node_id] = {label: float(row[label]) for label in MIXED_DOF_LABELS}
+    except (KeyError, TypeError, ValueError) as exc:
+        errors.append(f"六自由度节点位移格式错误: {exc}")
+    if set(displacement_map) != node_ids:
+        errors.append("六自由度节点位移未覆盖全部模型节点")
+
+    expected_beams = {int(item["id"]) for item in parsed_problem.get("elements", []) if item.get("type") == "space_beam"}
+    expected_plates = {int(item["id"]) for item in parsed_problem.get("elements", []) if item.get("type") == "plate4"}
+    beam_results = result_data.get("element_end_forces", [])
+    plate_results = result_data.get("plate_resultants", [])
+    beam_ids = {int(item["element_id"]) for item in beam_results if isinstance(item, dict) and "element_id" in item}
+    plate_ids = {int(item["element_id"]) for item in plate_results if isinstance(item, dict) and "element_id" in item}
+    if beam_ids != expected_beams:
+        errors.append("空间梁端力结果未覆盖全部 space_beam 单元")
+    if plate_ids != expected_plates:
+        errors.append("板壳结果未覆盖全部 plate4 单元")
+
+    support_nodes = {int(item["node_id"]) for item in parsed_problem.get("supports", [])}
+    reaction_nodes = {
+        int(item["node_id"])
+        for item in result_data.get("support_reactions", [])
+        if isinstance(item, dict) and "node_id" in item
+    }
+    if reaction_nodes != support_nodes:
+        errors.append("六分量支座反力未覆盖全部支座节点")
+
+    checks = result_data.get("stiffness_checks") or {}
+    relative_symmetry = float(checks.get("relative_symmetry_error", math.inf))
+    rank = int(checks.get("reduced_rank", -1))
+    size = int(checks.get("reduced_size", -2))
+    equation_residual = float(checks.get("equation_residual_inf", math.inf))
+    if relative_symmetry > 1.0e-8:
+        errors.append(f"总体刚度矩阵相对对称误差过大: {relative_symmetry:.3e}")
+    if rank != size or size <= 0:
+        errors.append(f"约束后刚度矩阵秩不足: {rank}/{size}")
+    load_scale = max(
+        sum(abs(float(load.get(label, 0.0))) for load in parsed_problem.get("loads", []) for label in ["fx", "fy", "fz", "mx", "my", "mz"]),
+        1.0,
+    )
+    if equation_residual > max(tolerance * load_scale, 1.0e-7):
+        errors.append(f"约束方程残差过大: {equation_residual:.3e}")
+
+    equilibrium = result_data.get("equilibrium_checks") or {}
+    force_norm = float(equilibrium.get("force_residual_norm", math.inf))
+    moment_norm = float(equilibrium.get("moment_residual_norm", math.inf))
+    if force_norm > max(tolerance * load_scale, 1.0e-6):
+        errors.append(f"三向整体力平衡误差过大: {force_norm:.3e}")
+    if moment_norm > max(tolerance * load_scale * 10.0, 1.0e-5):
+        errors.append(f"三向整体力矩平衡误差过大: {moment_norm:.3e}")
+
+    energy = result_data.get("energy_checks") or {}
+    energy_error = float(energy.get("relative_error", math.inf))
+    if energy_error > 1.0e-8:
+        errors.append(f"应变能与外力功相对误差过大: {energy_error:.3e}")
+
+    independent_max_error = math.inf
+    if not errors or displacement_map:
+        try:
+            rebuilt = solve_structural_model(parsed_problem)
+            rebuilt_map = {int(row["node_id"]): row for row in rebuilt["node_displacements"]}
+            independent_max_error = max(
+                abs(displacement_map[node_id][label] - float(rebuilt_map[node_id][label]))
+                for node_id in node_ids
+                for label in MIXED_DOF_LABELS
+            )
+            reference_scale = max(
+                max(abs(float(rebuilt_map[node_id][label])) for node_id in node_ids for label in MIXED_DOF_LABELS),
+                1.0e-12,
+            )
+            if independent_max_error > max(1.0e-10, tolerance * reference_scale):
+                errors.append(f"框架重建结果与执行结果不一致: {independent_max_error:.3e}")
+        except Exception as exc:
+            errors.append(f"框架侧混合刚度重建失败: {exc}")
+
+    passed = not errors
+    return {
+        "passed": passed,
+        "error_type": None if passed else "mixed_model_validation_error",
+        "feedback": "空间梁-平板壳六自由度验证通过" if passed else "空间梁-平板壳验证失败：" + "；".join(errors[:5]),
+        "errors": errors,
+        "tolerance": tolerance,
+        "stiffness_checks": checks,
+        "equilibrium_checks": equilibrium,
+        "energy_checks": energy,
+        "max_rebuild_displacement_error": independent_max_error,
+        "checks": {
+            "execution_success": True,
+            "structured_result": True,
+            "node_displacement_coverage": set(displacement_map) == node_ids,
+            "beam_force_coverage": beam_ids == expected_beams,
+            "plate_resultant_coverage": plate_ids == expected_plates,
+            "support_reaction_coverage": reaction_nodes == support_nodes,
+            "stiffness_symmetry": relative_symmetry <= 1.0e-8,
+            "reduced_stiffness_solvable": rank == size and size > 0,
+            "six_component_equilibrium": force_norm <= max(tolerance * load_scale, 1.0e-6) and moment_norm <= max(tolerance * load_scale * 10.0, 1.0e-5),
+            "energy_consistency": energy_error <= 1.0e-8,
+            "framework_rebuild": independent_max_error <= max(1.0e-10, tolerance),
         },
     }
 

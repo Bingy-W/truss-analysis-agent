@@ -199,11 +199,18 @@ def _print_structured_result_summary(result: Dict[str, Any]) -> None:
     displacements = result.get("node_displacements") or []
     member_forces = result.get("member_forces") or []
     end_forces = result.get("element_end_forces") or []
+    plate_resultants = result.get("plate_resultants") or []
     reactions = result.get("support_reactions") or []
+    plate_summary = (
+        f"，{_collection_count(plate_resultants)} 组板壳内力"
+        if plate_resultants
+        else ""
+    )
     print(
         "结果摘要："
         f"{_collection_count(displacements)} 个节点位移，"
-        f"{_collection_count(member_forces) or _collection_count(end_forces)} 组构件内力，"
+        f"{_collection_count(member_forces) or _collection_count(end_forces)} 组构件内力"
+        f"{plate_summary}，"
         f"{_collection_count(reactions)} 组支座反力"
     )
 
@@ -222,7 +229,7 @@ def _sample_displacements(displacements: Any) -> List[str]:
         if isinstance(value, dict):
             node_id = value.get("node_id", key)
             parts = []
-            for label in ("ux", "uy", "theta"):
+            for label in ("ux", "uy", "uz", "rx", "ry", "rz", "theta"):
                 if label in value:
                     parts.append(f"{_dof_label(label)}={_format_number(value[label])}")
             if parts:
@@ -247,6 +254,15 @@ def _sample_forces(forces: Any) -> List[str]:
                     f"端部i剪力={_format_number(value['v_i'])}，"
                     f"端部i弯矩={_format_number(value['m_i'])}"
                 )
+            elif isinstance(value.get("local_i"), dict):
+                local_i = value["local_i"]
+                element_id = value.get("element_id", key)
+                parts = []
+                for label, display in (("n", "N"), ("vy", "Vy"), ("vz", "Vz"), ("t", "T"), ("my", "My"), ("mz", "Mz")):
+                    if label in local_i:
+                        parts.append(f"{display}={_format_number(local_i[label])}")
+                if parts:
+                    lines.append(f"杆端力：构件 {element_id}，端部i " + "，".join(parts))
         else:
             lines.append(f"内力：构件 {key}，N={_format_number(value)}")
     return lines
@@ -259,7 +275,8 @@ def _sample_reactions(reactions: Any) -> List[str]:
         if isinstance(value, dict):
             node_id = value.get("node_id", key)
             parts = []
-            for label in ("rx", "ry", "mz"):
+            labels = ("fx", "fy", "fz", "mx", "my", "mz") if "fx" in value else ("rx", "ry", "mz")
+            for label in labels:
                 if label in value:
                     parts.append(f"{_reaction_label(label)}={_format_number(value[label])}")
             if parts:
@@ -287,6 +304,7 @@ def _structure_type_label(problem: Dict[str, Any]) -> str:
     return {
         "plane_truss": "平面桁架",
         "plane_frame": "平面刚架",
+        "space_beam_plate": "空间梁—平板壳混合结构",
     }.get(problem.get("structure_type"), "杆系结构")
 
 
@@ -303,6 +321,8 @@ def _derivation_model_label(derivation: Dict[str, Any]) -> str:
         return f"平面刚架，每节点 {dof_per_node or 3} 个自由度"
     if structure_type == "plane_truss":
         return f"平面桁架，每节点 {dof_per_node or 2} 个自由度"
+    if structure_type == "space_beam_plate":
+        return f"空间梁—平板壳混合结构，每节点 {dof_per_node or 6} 个自由度"
     if dof_per_node:
         return f"杆系结构，每节点 {dof_per_node} 个自由度"
     return "杆系结构"
@@ -312,6 +332,10 @@ def _dof_label(label: Any) -> str:
     return {
         "ux": "水平位移",
         "uy": "竖向位移",
+        "uz": "竖向位移 Uz",
+        "rx": "绕 x 转角",
+        "ry": "绕 y 转角",
+        "rz": "绕 z 转角",
         "theta": "转角",
     }.get(str(label), str(label))
 
@@ -320,6 +344,11 @@ def _reaction_label(label: Any) -> str:
     return {
         "rx": "水平反力",
         "ry": "竖向反力",
+        "fx": "x 向反力",
+        "fy": "y 向反力",
+        "fz": "z 向反力",
+        "mx": "x 向约束力矩",
+        "my": "y 向约束力矩",
         "mz": "约束弯矩",
     }.get(str(label), str(label))
 

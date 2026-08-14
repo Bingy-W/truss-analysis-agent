@@ -9,6 +9,14 @@ def expand_model_draft(draft: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]
     """Return (parsed_problem, errors)."""
     errors: List[str] = []
     structure_type = draft.get("structure_type")
+    if structure_type == "space_beam_plate":
+        final_model = draft.get("final_model")
+        if isinstance(final_model, dict):
+            model = dict(final_model)
+            model["structure_type"] = "space_beam_plate"
+            return model, errors
+        errors.append("空间梁-平板壳模型需要显式三维节点和异构单元列表")
+        return {"structure_type": "space_beam_plate"}, errors
     if structure_type not in {"plane_truss", "plane_frame"}:
         errors.append("缺少或无法识别结构类型")
         structure_type = "plane_truss"
